@@ -23,6 +23,7 @@ pub mod double_interrupt;
 pub mod engram;
 pub mod explorer;
 pub mod fonts;
+pub mod frecency;
 pub mod fuzzy;
 pub mod gentle_state;
 pub mod genui;

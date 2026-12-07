@@ -5,15 +5,21 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::features::session::agents::now_ms;
 use crate::features::session::builtins;
 use crate::features::session::{self, SessionView};
 use crate::shared::{language, ui};
 use gentle_core::commands::SlashCommand;
+use gentle_core::frecency;
+use pi_rpc::file_cache::Stamp;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 impl SessionView {
     /// The commands the `/` menu offers for the composer's text, in
-    /// [`SessionView::commands`]' order (hidden ones left out). Empty when
-    /// the text isn't a bare `/name` being typed.
+    /// [`SessionView::commands`]' order (hidden ones left out), with the most
+    /// used of what matched first (see [`frecency`]). Empty when the text
+    /// isn't a bare `/name` being typed.
     fn slash_matches(&self, text: &str) -> Vec<SlashCommand> {
         let Some(query) = text.strip_prefix('/') else {
             return Vec::new();
@@ -21,10 +27,22 @@ impl SessionView {
         if query.contains(char::is_whitespace) {
             return Vec::new();
         }
-        self.commands()
+        let matches: Vec<SlashCommand> = self
+            .commands()
             .into_iter()
             .filter(|command| command.name.contains(query))
-            .collect()
+            .collect();
+        let store = frecency_store();
+        frecency::order(
+            &matches,
+            &store,
+            now_ms() as f64,
+            frecency::TOP,
+            |command| command.name.as_str(),
+        )
+        .into_iter()
+        .map(|at| matches[at].clone())
+        .collect()
     }
 
     /// The highlighted row of the `/` menu showing `count` rows for `text`.
@@ -287,6 +305,36 @@ impl SessionView {
             .into_any_element(),
         )
     }
+}
+
+/// `<agent dir>/slash-frecency.json`: the usage the `gentle-slash-frecency`
+/// Pi extension records for the `/` menu. The app only reads it.
+fn frecency_file() -> PathBuf {
+    pi_rpc::resolve_homes().agent.join("slash-frecency.json")
+}
+
+/// The last store read and the stamp of the file it came from: the menu asks
+/// on every keystroke and frame, so the file is read only when it changes.
+static FRECENCY: Mutex<Option<(PathBuf, Option<Stamp>, frecency::Store)>> = Mutex::new(None);
+
+/// What the `/` menu orders by: empty when nothing was recorded, or the file
+/// is missing, unreadable or not the extension's document.
+fn frecency_store() -> frecency::Store {
+    let file = frecency_file();
+    let stamp = Stamp::of(&file);
+    let mut cached = FRECENCY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, at, store)) = cached.as_ref()
+        && *path == file
+        && *at == stamp
+        && stamp.is_some()
+    {
+        return store.clone();
+    }
+    let store = std::fs::read_to_string(&file)
+        .map(|raw| frecency::Store::parse(&raw))
+        .unwrap_or_default();
+    *cached = Some((file, stamp, store.clone()));
+    store
 }
 
 /// The `/` menu shows about eight commands; the rest scroll.

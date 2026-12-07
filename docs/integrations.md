@@ -633,6 +633,10 @@ Gentle Shell screens are TUI components (`ctx.ui.custom()` returns nothing over 
 
 Native screens that act on the backend through the shell's own commands: Profiles (`ProfilesEvent::RunCommand`, e.g. `/gentle:profiles publish <name>`), Background subagents on a Shell without `set_background_subagents` (`SettingsEvent::ShellCommand` → `run_extension_command("/gentle:background-subagents enable|disable")`).
 
+### `/` menu order: frecency
+
+`SessionView::slash_matches` ranks the rows that match what is being typed with `gentle_core::frecency`, a port of the `gentle-slash-frecency` Pi extension's logic over the usage that extension records in `<agent>/slash-frecency.json` (`score = count × 0.5^(age / 7 days)`, a backwards clock never inflating it). The file stays the extension's: the app only reads it, never writes it, and a missing, unreadable or unparseable file is an empty store (no error reaches anyone). The three matching commands with usage and the highest score go first, by score; ties and every other row keep the menu's order, so a used command outside those three does not move and the list is always a stable permutation of what it was (nothing used: unchanged). `slash_matches` feeds the keyboard handling, the rows and `slash_menu_open`, so all three see the same order. The command palette, the path menu and submitting a command are not affected. The store is re-read only when the file's `Stamp` changes, not on every keystroke or frame.
+
 ## Files the app reads and writes
 
 App paths: `dirs::data_dir()/gentle-shell-gpui/` (on macOS, `~/Library/Application Support/gentle-shell-gpui/`).
@@ -669,6 +673,7 @@ App paths: `dirs::data_dir()/gentle-shell-gpui/` (on macOS, `~/Library/Applicati
 | `<agent>/gentle-ai/managed-assets.json` | Gentle AI installer | R/W (over RPC, read as the `managed_assets` store; written only by Make default) | `profiles/apply.rs` |
 | `<agent>/claude-bridge.json` | Claude bridge | R/W | `settings/claude.rs` |
 | `<agent>/claude-profile-accounts.json` (`version` 1: `accounts` name → token, `bindings` profile → account; `default` is Claude Code's own sign-in) | Gentle Shell | R (only the account names and the bindings: `gentle_core::profiles::parse_claude_accounts` skips every token unread, so none is kept, shown or logged). Profiles shows each bound profile's account, Configuration › Claude bridge lists the accounts with their profiles | `profiles/files.rs` (`read_claude_accounts`), `profiles/view/profile_list.rs`, `settings/claude.rs` |
+| `<agent>/slash-frecency.json` (`commands`: command name → `count`, `lastUsed` in epoch ms) | The `gentle-slash-frecency` Pi extension | R (the `/` menu ranks by it; the app never writes it) | `session/view/slash_menu.rs` (`frecency_store`), `gentle_core::frecency` (`parse`, `order`) |
 | `<agent>/themes/*.json` | User | R | `shared/themes.rs` |
 | `<data>/gentle-shell-gpui/themes/` (`*.json`, `*.gentletheme`, scene `*.js`, images; written by the app: `GUIDE.md`, `scene-error.txt`, `examples/` (the shipped example themes and scenes, for agents to read) and `previews/<stem>.png` / `.txt` (each scene theme drawn offscreen), `.grid.png` (a picture with its coordinate grid and effect regions) and `.effects.png` (its effects in motion)) | App, the user and their agents | R/W | `shared/themes.rs`, `shared/backdrop/` (`preview.rs`), `devices/instructions.rs` (`GUIDE.md`, `examples/`) |
 | `<config>/profiles.json`, `<config>/models.json`, `<config>/profile-fallbacks.json` | Gentle AI | R/W (over RPC: the `profiles`, `models`, `profile_fallbacks` stores; Make default still writes `profiles.json` and `models.json` directly) | `profiles/files.rs`, `profiles/env.rs` |
